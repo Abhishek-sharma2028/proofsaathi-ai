@@ -56,6 +56,7 @@ function smartWorkspace() {
       rail +
       `<div class="cols smart"><article><h2>${t("Start with your blank form", "खाली फ़ॉर्म चुनें")}</h2><p>Use an empty PDF, scan or photo. Keep all four edges visible. For this public demo, use fictional data.</p>
  <label class="drop">${icon("file-up")}${t("Drop a blank form or browse", "खाली फ़ॉर्म चुनें")}<small>PDF, PNG, JPG · 5 MB · 12 pages</small><input id="blankForm" type="file" accept=".pdf,.jpg,.jpeg,.png"></label>
+ ${btn(t("Scan blank form", "खाली फ़ॉर्म स्कैन करें"), "scan:blank", "camera", "scanBtn")}
  <div role="status" id="formStatus">${smart.loading ? "Reading layout…" : ""}</div>
  <p>${c.docs.length} existing documents · ${c.requirements.length ? c.score + "% checklist complete" : "No checklist needed"}</p>${btn(c.requirements.length ? "Edit checklist" : "Add checklist", "edit", "list-checks", "compact")}</article>
  <article><small>FICTIONAL EXAMPLE</small><h3>Employee reimbursement</h3><p>Start with a blank employee form, add two records and resolve a name mismatch. Keep the signature blank.</p>
@@ -106,7 +107,7 @@ function smartWorkspace() {
  <details><summary>Agent activity</summary>${timeline(10)}</details></article>`
   );
 }
-async function attachBlank(file) {
+async function attachBlank(file, strict = false) {
   if (!file || smart.loading) return;
   const url = path(),
     state = smart;
@@ -128,6 +129,7 @@ async function attachBlank(file) {
     }
   } catch (err) {
     if (status) status.textContent = err.message;
+    if (strict) throw err;
     error(err);
   } finally {
     state.loading = false;

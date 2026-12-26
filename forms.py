@@ -18,7 +18,7 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont, shapeStr
 from reportlab.lib.utils import ImageReader
-from engine import bilingual_lines
+from engine import bilingual_lines, scan_gray
 
 
 class Correction(BaseModel):
@@ -297,17 +297,23 @@ def detect_form_fields(page, n, bitmap, im):
         255,
         cv2.THRESH_BINARY_INV,
     )[1]
+    balanced = cv2.threshold(
+        cv2.GaussianBlur(scan_gray(im), (3, 3), 0), 205, 255, cv2.THRESH_BINARY_INV
+    )[1]
     boxes = []
-    for cnt in cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
-        x, y, a, b = cv2.boundingRect(cnt)
-        if (
-            0.013 * h < b < 0.14 * h
-            and a > 0.012 * w
-            and cv2.contourArea(cnt) > 0.88 * a * b
-            and np.mean(mask[y + 4 : y + b - 4, x + 4 : x + a - 4]) < 4
-        ):
-            if not any(abs(x - u) + abs(y - v) < 14 for u, v, _, _ in boxes):
-                boxes.append((x, y, a, b))
+    for candidate_mask in (mask, balanced):
+        for cnt in cv2.findContours(
+            candidate_mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE
+        )[0]:
+            x, y, a, b = cv2.boundingRect(cnt)
+            if (
+                0.013 * h < b < 0.14 * h
+                and a > 0.012 * w
+                and cv2.contourArea(cnt) > 0.88 * a * b
+                and np.mean(candidate_mask[y + 4 : y + b - 4, x + 4 : x + a - 4]) < 4
+            ):
+                if not any(abs(x - u) + abs(y - v) < 14 for u, v, _, _ in boxes):
+                    boxes.append((x, y, a, b))
     lines = cv2.morphologyEx(
         mask, cv2.MORPH_OPEN, np.ones((1, max(25, w // 11)), np.uint8)
     )

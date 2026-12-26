@@ -739,7 +739,7 @@ async function act(op, index = 0, extra = {}) {
   c = v;
   draw();
 }
-async function upload(files) {
+async function upload(files, strict = false) {
   const destination = location.hash;
   const [url, h] = route === "drop" ? portalData() : [path() + "/upload", {}];
   for (const file of files) {
@@ -774,7 +774,10 @@ async function upload(files) {
       };
       x.onerror = () => reject(Error("Network unavailable"));
       x.send(data);
-    }).catch(error);
+    }).catch((err) => {
+      if (strict) throw err;
+      error(err);
+    });
   }
   if (location.hash !== destination) return;
   if (route === "drop") await portal();
@@ -934,7 +937,7 @@ document.addEventListener("click", async (e) => {
   try {
     switch (op) {
       case "scan":
-        openScanner(b.form);
+        openScanner(b.form, n === "blank");
         break;
       case "close":
         modal.close();

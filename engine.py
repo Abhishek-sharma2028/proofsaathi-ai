@@ -126,6 +126,17 @@ def reader():
     return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
 
+def scan_gray(im):
+    """Reduce uneven lighting and screen texture without moving page coordinates."""
+    import cv2
+    import numpy as np
+
+    cv2.setNumThreads(1)
+    gray = np.asarray(im.convert("L"))
+    background = cv2.GaussianBlur(gray, (0, 0), 12)
+    return cv2.divide(gray, np.maximum(background, 1), scale=240)
+
+
 def bilingual_lines(im):
     """Local Hindi and English OCR with boxes in the source image frame."""
     from tesserocr import PyTessBaseAPI, PSM, RIL, OEM
@@ -133,7 +144,12 @@ def bilingual_lines(im):
     with PyTessBaseAPI(
         path="./tessdata", lang="eng+hin", oem=OEM.LSTM_ONLY, psm=PSM.SPARSE_TEXT
     ) as api:
-        api.SetImage(im)
+        normalized = scan_gray(im)
+        api.SetImage(
+            Image.fromarray(normalized).point(
+                lambda v: max(0, min(255, round(v * 1.3 - 66)))
+            )
+        )
         api.Recognize()
         it = api.GetIterator()
         rows = []

@@ -1,8 +1,8 @@
-function openScanner(form) {
+function openScanner(form, blank = false) {
   const dialog = document.createElement("dialog");
   dialog.id = "scanner";
   dialog.setAttribute("aria-labelledby", "scanTitle");
-  const title = form
+  const title = blank ? t("Scan blank form", "खाली फ़ॉर्म स्कैन करें") : form
     ? t("Scan checklist", "सूची स्कैन करें")
     : t("Scan document", "दस्तावेज़ स्कैन करें");
   const control = (id, glyph, label, cls = "") =>
@@ -33,7 +33,7 @@ function openScanner(form) {
     control(
       "confirmScan",
       "check",
-      form ? t("Read scan", "सूची पढ़ें") : t("Upload scan", "स्कैन अपलोड करें"),
+      blank ? t("Use this photo", "यह फ़ोटो इस्तेमाल करें") : form ? t("Read scan", "सूची पढ़ें") : t("Upload scan", "स्कैन अपलोड करें"),
       "primary",
     ) +
     "</div>";
@@ -193,9 +193,14 @@ function openScanner(form) {
       const file = new File([blob], "Scan-" + Date.now() + ".jpg", {
         type: "image/jpeg",
       });
-      close();
-      if (form) await importChecklist(form, file);
-      else await upload([file]);
+      status.textContent = blank ? t("Reading the form…", "फ़ॉर्म पढ़ रहे हैं…") : t("Uploading photo…", "फ़ोटो अपलोड हो रही है…");
+      if (blank) await attachBlank(file, true);
+      else if (form) await importChecklist(form, file);
+      else {
+        await upload([file], true);
+        if (modal.open) modal.close();
+      }
+      if (dialog.open) close();
     } catch (err) {
       if (!dialog.open) return error(err);
       status.textContent = err.message;
