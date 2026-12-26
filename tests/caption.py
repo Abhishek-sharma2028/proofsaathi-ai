@@ -56,7 +56,7 @@ subprocess.run(
         "veryfast",
         "-movflags",
         "+faststart",
-        "docs/ProofSaathi.mp4",
+        "data/captioned-rehearsal.mp4",
     ],
     check=True,
 )

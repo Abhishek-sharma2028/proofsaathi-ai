@@ -1,14 +1,14 @@
-# ClaimRelay AI
+# ProofSaathi AI
 
 **The autonomous agent that gets stuck paperwork moving again.**
 
-[Try the live app](https://claimrelay-ai.onrender.com) · [Watch the 75-second demo](https://abhishek-sharma2028.github.io/claimrelay-ai/) · [Evaluation](EVALUATION.md) · [Security](SECURITY.md)
+[Try the live app](https://proofsaathi-ai.onrender.com) · [Watch the 102-second demo](https://abhishek-sharma2028.github.io/proofsaathi-ai/) · [Evaluation](EVALUATION.md) · [Security](SECURITY.md)
 
-A reimbursement can arrive with four attachments and still be missing a receipt. An employee may spend days exchanging corrections, only to find that the replacement is the wrong file. ClaimRelay keeps the checklist, evidence, disagreements and requests together. It rechecks new evidence and assembles only matched pages for a person to review.
+A reimbursement can arrive with four attachments and still be missing a receipt. An employee may spend days exchanging corrections, only to find that the replacement is the wrong file. ProofSaathi keeps the checklist, evidence, disagreements and requests together. It rechecks new evidence and assembles only matched pages for a person to review.
 
 This is an administrative preparation tool. It does not verify authenticity, decide eligibility, send claims or promise approval. Use synthetic material on the public hackathon instance. Free hosting may take a minute to wake up. The demonstration database expires January 25, 2027.
 
-![ClaimRelay home](docs/home.png)
+![ProofSaathi home](docs/home.png)
 
 ## Try the recovery loop
 
@@ -21,7 +21,13 @@ This is an administrative preparation tool. It does not verify authenticity, dec
 
 ![Evidence and open issues](docs/workspace.png)
 
-[Mobile screenshot](docs/mobile.png) · [Example checklist PDF](https://claimrelay-ai.onrender.com/example/list)
+[Mobile screenshot](docs/mobile.png) · [Example checklist PDF](https://proofsaathi-ai.onrender.com/example/list)
+
+## Read checklist and preview changes
+
+Use **Create a case → Read checklist** with the [example PDF](https://proofsaathi-ai.onrender.com/example/list). Compare the original extracted lines with the editable list. The importer removes recognizable checklist headings, example disclaimers and bullet prefixes. Review all suggested items before saving.
+
+Try a what-if check after correcting the name in the sample. Open **Edit checklist**, add Bank statement on a new line and choose **Preview changes**. The same evidence engine checks the proposed requirements against existing documents. Three files can still be used. The new statement and the receipt are missing, so readiness would change from 75% to 60%. Close the dialog to leave the case untouched. Confirming instead revokes active links and resets approval. A preview cannot change existing links or exports.
 
 ## Bring a checklist
 
@@ -67,8 +73,8 @@ uv run --no-project --offline python -m uvicorn app:app --host 127.0.0.1 --port 
 Alternatively activate a Python 3.12 virtual environment, install with pip and run python -m uvicorn app:app --port 8787 --no-access-log. Open [localhost](http://127.0.0.1:8787). Linux needs libgl1, libglib2.0-0 and libgomp1. The UI is ready to serve without a Node build.
 
 ~~~sh
-docker build -t claimrelay .
-docker run --rm -p 127.0.0.1:8787:8787 -v relay-data:/srv/data claimrelay
+docker build -t proofsaathi .
+docker run --rm -p 127.0.0.1:8787:8787 -v relay-data:/srv/data proofsaathi
 ~~~
 
 The default local DB is data/private.db. DB overrides the SQLite path. DATABASE_URL selects PostgreSQL instead. The server reads process environment variables only. It does not load .env. Never inject the deployment API key into the app. See [.env.example](.env.example). Schema migration 1 runs on startup with idempotent DDL. Back up before upgrades and use a single worker and instance. GET /health checks database access.
@@ -87,7 +93,7 @@ python evaluate.py
 python tests/journey.py
 ~~~
 
-Set BASE_URL to target a live instance. Tests create isolated synthetic cases and update screenshots. The deployment passed the browser journey at 1360×900 and 390×844 in fresh Chrome contexts, including a separate recipient, recovery, approval, seven-page PDF download and checklist revision. A separate live PNG upload exercised OCR. The local suite passed 15 tests, including page ordering by pixel comparison, restart recovery, authorization, OCR and invalid input. One Starlette HTTP test-client deprecation warning remains.
+Set BASE_URL to target a live instance. Tests create isolated synthetic cases and update screenshots. The deployment passed the browser journey at 1360×900 and 390×844 in fresh Chrome contexts, including a separate recipient, recovery, approval, seven-page PDF download and checklist revision. A separate live PNG upload exercised OCR. The local suite passed 16 tests, including page ordering by pixel comparison, restart recovery, authorization, OCR and invalid input. One Starlette HTTP test-client deprecation warning remains.
 
 Readiness matched 11/11 synthetic fixtures versus 4/11 for upload counting. The benchmark uses training aliases. See [measured timings and caveats](EVALUATION.md). No real-world accuracy, monetary savings, claim outcomes or provider cost is inferred.
 
