@@ -10,6 +10,12 @@ This is an administrative preparation tool. It does not verify authenticity, dec
 
 ![ProofSaathi home](docs/home.png)
 
+## Scan a paper document
+
+Open **Upload files → Scan document** in a case or use **Scan document** on a recipient link. Allow camera access, frame one page, then capture it. Rotate or retake the photo before selecting **Upload scan**. For a paper checklist, use **Scan checklist → Read scan** when creating or editing a case. Review the extracted lines before saving.
+
+Live camera access needs HTTPS or localhost. You can also select a photo if the browser cannot open the camera. Only the confirmed JPEG is sent for OCR. Run python tests/camera.py with BASE_URL set to a running app to test using a synthetic Chrome camera.
+
 ## Try the recovery loop
 
 1. Choose **Try sample case**. The service reads a fictional Moss & Kite checklist and three generated PDFs. Each browser gets an isolated case. No provider key or signup is needed.

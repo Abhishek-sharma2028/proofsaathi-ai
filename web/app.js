@@ -240,7 +240,9 @@ function form() {
       btn("Example checklist", "example", "list-checks") +
       '<label class="button">' +
       icon("upload") +
-      'Read checklist<input type="file" id="import" hidden accept=".pdf,.png,.jpg,.jpeg"></label></div><div class="importInfo"></div><label>Confirm requirements<textarea name="requirements" required rows="5" placeholder="One document title per line"></textarea></label><small>Use titles from your documents. Put the identity record first. Prefix optional items with ?. Review imported text before creating.</small><button class="primary">Create and analyze</button></form>',
+      'Read checklist<input type="file" id="import" hidden accept=".pdf,.png,.jpg,.jpeg"></label>' +
+      scanChecklist() +
+      '</div><div class="importInfo"></div><label>Confirm requirements<textarea name="requirements" required rows="5" placeholder="One document title per line"></textarea></label><small>Use titles from your documents. Put the identity record first. Prefix optional items with ?. Review imported text before creating.</small><button class="primary">Create and analyze</button></form>',
   );
 }
 async function dashboard() {
@@ -375,13 +377,17 @@ const timeline = (n = 200) =>
     )
     .join("") +
   "</div>";
+const scanChecklist = () =>
+  btn(t("Scan checklist", "सूची स्कैन करें"), "scan", "camera");
 const drop = (multiple = true) =>
   '<label class="drop">' +
   icon("cloud-upload") +
   t("Drop files here or browse", "फ़ाइल चुनें") +
   '<small>PDF, JPG, PNG · 5 MB each · 12 pages</small><input type="file" id="files" ' +
   (multiple ? "multiple" : "") +
-  ' accept=".pdf,.png,.jpeg,.jpg"></label><progress id="upload" hidden max="100"></progress>';
+  ' accept=".pdf,.png,.jpeg,.jpg"></label>' +
+  btn(t("Scan document", "दस्तावेज़ स्कैन करें"), "scan", "camera", "scanBtn") +
+  '<progress id="upload" hidden max="100"></progress>';
 function documents() {
   const d = c.docs[docIndex],
     p = d?.pages?.[page];
@@ -635,6 +641,7 @@ async function portal() {
 }
 
 async function load() {
+  $("#scanner")?.close();
   stream?.close();
   clearTimeout(poll);
   modal.close();
@@ -742,40 +749,53 @@ async function upload(files) {
     draw();
   }
 }
+const exampleItems =
+  "Employee identification\nApplication form\nItemized invoice\nPayment receipt".split(
+    "\n",
+  );
+async function importChecklist(form, file) {
+  const field = form.querySelector("textarea");
+  const fd = new FormData();
+  fd.append("file", file);
+  toast("Reading…");
+  const raw = await api("import", fd);
+  if (!form.isConnected) return;
+  const list = raw
+    .map((v) => v.replace(/^\s*(?:[-*•☐]|\d+[.)]|\[ \])\s*/, "").trim())
+    .filter(
+      (v) =>
+        v &&
+        !/^(?:example\s*checklist|document\s*checklist|required\s*documents|checklist):?$/i.test(
+          v,
+        ) &&
+        !/^SAMPLE\s*ONLY\s*\/\s*FICTIONAL|^Training material only\./i.test(v),
+    )
+    // OCR sometimes merges words. Restore spacing only for known exact titles.
+    .map(
+      (v) =>
+        [...exampleItems, "Travel itinerary", "Bank statement"].find(
+          (item) => item.replaceAll(" ", "").toLowerCase() === v.toLowerCase(),
+        ) ?? v,
+    );
+  if (!list.length)
+    throw Error("No readable requirements. Try a clearer scan.");
+  field.value = list.join("\n");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  const info = form.querySelector(".importInfo");
+  info.innerHTML =
+    "<strong>" +
+    list.length +
+    " lines imported</strong> · Review before saving<details><summary>Compare with original text</summary><pre>" +
+    esc(raw.join("\n")) +
+    "</pre></details>";
+  field.scrollIntoView({ block: "nearest" });
+  toast("Review every line before creating.");
+}
 document.addEventListener("change", async (e) => {
   try {
     if (e.target.id === "files") await upload([...e.target.files]);
-    if (e.target.id === "import") {
-      const form = e.target.form,
-        field = form.querySelector("textarea");
-      const fd = new FormData();
-      fd.append("file", e.target.files[0]);
-      toast("Reading…");
-      const raw = await api("import", fd);
-      if (!form.isConnected) return;
-      const list = raw
-        .map((v) => v.replace(/^\s*(?:[-*•☐]|\d+[.)]|\[ \])\s*/, "").trim())
-        .filter(
-          (v) =>
-            v &&
-            !/^(?:example checklist|document checklist|required documents|checklist):?$/i.test(
-              v,
-            ) &&
-            !/^SAMPLE ONLY\s*\/\s*FICTIONAL|^Training material only\./i.test(v),
-        );
-      if (!list.length)
-        throw Error("No readable requirements. Try a clearer scan.");
-      field.value = list.join("\n");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      const info = form.querySelector(".importInfo");
-      info.innerHTML =
-        "<strong>" +
-        list.length +
-        " lines imported</strong> · Review before saving<details><summary>Compare with original text</summary><pre>" +
-        esc(raw.join("\n")) +
-        "</pre></details>";
-      field.scrollIntoView({ block: "nearest" });
-      toast("Review every line before creating.");
+    if (e.target.id === "import" && e.target.files.length) {
+      await importChecklist(e.target.form, e.target.files[0]);
     }
   } catch (err) {
     error(err);
@@ -876,6 +896,9 @@ document.addEventListener("click", async (e) => {
   b.disabled = true;
   try {
     switch (op) {
+      case "scan":
+        openScanner(b.form);
+        break;
       case "close":
         modal.close();
         break;
@@ -905,8 +928,7 @@ document.addEventListener("click", async (e) => {
         location.hash = "case/" + (await api("sample", {})).id;
         break;
       case "example":
-        $("textarea").value =
-          "Employee identification\nApplication form\nItemized invoice\nPayment receipt";
+        $("textarea").value = exampleItems.join("\n");
         break;
       case "delete":
         if (
@@ -944,7 +966,9 @@ document.addEventListener("click", async (e) => {
           "Checklist preview",
           '<form id="edit" data-version="' +
             c.version +
-            '"><p>Try a revised list without changing the case. Prefix optional items with ?.</p><label class="button">Read checklist<input id="import" type="file" hidden accept=".pdf,.png,.jpg,.jpeg"></label><div class="importInfo"></div><textarea aria-label="Proposed requirements" name="requirements" required rows="5">' +
+            '"><p>Try a revised list without changing the case. Prefix optional items with ?.</p><label class="button">Read checklist<input id="import" type="file" hidden accept=".pdf,.png,.jpg,.jpeg"></label>' +
+            scanChecklist() +
+            '<div class="importInfo"></div><textarea aria-label="Proposed requirements" name="requirements" required rows="5">' +
             esc(
               c.requirements
                 .map((x, j) => (c.optional.includes(j) ? "? " : "") + x)
