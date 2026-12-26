@@ -785,3 +785,38 @@ label:has([type="checkbox"]) {
     scroll-behavior: auto !important;
   }
 }
+.forecast {
+  background: #e4f6ee;
+  border-radius: 14px;
+  padding: 16px;
+  color: var(--green);
+  margin: 12px 0;
+}
+.forecast h2 {
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.forecast p {
+  margin: 4px 0;
+}
+.forecastRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.forecastRow div {
+  min-width: 0;
+}
+.importInfo {
+  color: var(--green);
+}
+.importInfo:empty {
+  display: none;
+}
+#impact {
+  scroll-margin-top: 12px;
+}

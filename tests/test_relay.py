@@ -256,3 +256,23 @@ def test_cancel_and_invalid_link(client):
         == 422
     )
     assert t.get("/api/drop/" + c["id"] + "/3").status_code == 410
+
+
+def test_checklist_dry_run(client):
+    p = "/api/c/" + client.post("/api/sample").json()["id"]
+    c = wait(client, p, "Needs attention")
+    proposed = dict(
+        version=c["version"], requirements=e.REQ + ["Bank statement"], optional=[]
+    )
+    result = client.post(p + "/checklist?preview=true", json=proposed).json()
+    assert (result["before"], result["after"]) == (50, 40)
+    assert result["rows"][-1]["added"] and result["rows"][-1]["state"] == "Missing"
+    assert client.get(p).json() == c
+    proposed["version"] -= 1
+    assert client.post(p + "/checklist?preview=true", json=proposed).status_code == 409
+    assert (
+        TestClient(app.app, headers=headers)
+        .post(p + "/checklist?preview=true", json=proposed)
+        .status_code
+        == 404
+    )

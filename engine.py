@@ -303,8 +303,8 @@ def _rule(p, y):
 
 
 def _frame(p, section, number=None, sample=False):
-    _label(p, 44, 789, "ClaimRelay", 17, True)
-    _label(p, 137, 789, "AI", 17, True, TEAL)
+    _label(p, 44, 789, "ProofSaathi", 17, True)
+    _label(p, 144, 789, "AI", 17, True, TEAL)
     _label(p, 551, 791, section, 10, True, TEAL, True)
     _rule(p, 770)
     _rule(p, 54)
@@ -398,8 +398,8 @@ def bundle(c: dict, previews: dict) -> bytes:
 
     out = io.BytesIO()
     p = Canvas(out, pagesize=(595, 842))
-    p.setTitle("ClaimRelay AI - " + c["title"])
-    p.setAuthor("ClaimRelay AI")
+    p.setTitle("ProofSaathi AI - " + c["title"])
+    p.setAuthor("ProofSaathi AI")
     docs = {d["id"]: d for d in c["docs"]}
     rows = c["rows"]
     selected = [
@@ -631,7 +631,7 @@ def stamp(raw: bytes, at: str) -> bytes:
         12,
     )
     _label(
-        p, 44, 508, "ClaimRelay has not submitted the claim or approved a payment.", 12
+        p, 44, 508, "ProofSaathi has not submitted the claim or approved a payment.", 12
     )
     p.save()
     with pdf.PdfDocument(raw) as doc, pdf.PdfDocument(page.getvalue()) as record:

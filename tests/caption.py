@@ -1,4 +1,4 @@
-"""Caption the original 75-second Playwright capture. Retiming required for a new take."""
+"""Caption the original 102-second Playwright capture. Retiming required for a new take."""
 
 import subprocess, imageio_ffmpeg as ff
 from pathlib import Path
@@ -56,7 +56,7 @@ subprocess.run(
         "veryfast",
         "-movflags",
         "+faststart",
-        "docs/ClaimRelay.mp4",
+        "docs/ProofSaathi.mp4",
     ],
     check=True,
 )

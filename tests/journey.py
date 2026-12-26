@@ -135,6 +135,8 @@ def run(browser, mobile=False):
         see("25%")
         click("Edit checklist")
         t.locator("#edit textarea").fill("Application form")
+        click("Preview changes")
+        see("25% → 100%")
         click("Confirm checklist")
         see("Review package")
         click("Documents")

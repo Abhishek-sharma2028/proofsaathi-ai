@@ -570,7 +570,7 @@ def preview(req: Request, cid: str, key: str):
                     "Content-Disposition": (
                         "inline" if key == "package" else "attachment"
                     )
-                    + '; filename="ClaimRelay.pdf"'
+                    + '; filename="ProofSaathi.pdf"'
                 },
             )
         check(
@@ -754,7 +754,7 @@ class Checklist(BaseModel):
 
 
 @app.post("/api/c/{cid}/checklist")
-def edit_requirements(req: Request, cid: str, m: Checklist):
+def edit_requirements(req: Request, cid: str, m: Checklist, preview: bool = False):
     validate_list(m.model_dump())
     with db() as q:
         c = get(q, cid, req.state.owner)
@@ -772,6 +772,30 @@ def edit_requirements(req: Request, cid: str, m: Checklist):
                 doc["scope"] = (
                     m.requirements.index(label) if label in m.requirements else -1
                 )
+        if preview:
+            draft = {**c, "requirements": m.requirements, "optional": m.optional}
+            rows = verify(draft)
+            return {
+                "before": c["score"],
+                "after": readiness(rows, m.optional),
+                "rows": [
+                    {
+                        **row,
+                        "added": row["label"] not in c["requirements"],
+                        "optional": i in m.optional,
+                        "source": next(
+                            (d["name"] for d in c["docs"] if d["id"] == row["doc"]),
+                            None,
+                        ),
+                    }
+                    for i, row in enumerate(rows)
+                ],
+                "removed": [r for r in c["requirements"] if r not in m.requirements],
+                "links": sum(
+                    not l.get("closed") and l["expires"] > time.time()
+                    for l in c["links"].values()
+                ),
+            }
         c.update(
             requirements=m.requirements,
             optional=m.optional,

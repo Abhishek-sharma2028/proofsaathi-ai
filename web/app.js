@@ -24,7 +24,7 @@ const icon = (s) => '<i data-lucide="' + s + '"></i>',
     s +
     "</button>";
 const logo =
-  '<a class="brand" href="#"><img src="/web/mark.svg" alt="">ClaimRelay <b>AI</b></a>';
+  '<a class="brand" href="#"><img src="/web/mark.svg" alt="">ProofSaathi <b>AI</b></a>';
 const translations = {
   Conflict: "अंतर",
   Missing: "गायब",
@@ -181,7 +181,7 @@ function landing() {
     ) +
     "</h1><p>" +
     t(
-      "ClaimRelay AI checks your claim documents, finds what’s missing, and follows up to build a complete, review-ready package.",
+      "ProofSaathi AI checks your claim documents, finds what’s missing, and follows up to build a complete, review-ready package.",
       "दस्तावेज़ जाँचें, कमियाँ ढूँढें और समीक्षा के लिए पैकेज तैयार करें।",
     ) +
     '</p><div class="actions">' +
@@ -240,7 +240,7 @@ function form() {
       btn("Example checklist", "example", "list-checks") +
       '<label class="button">' +
       icon("upload") +
-      'Read checklist<input type="file" id="import" hidden accept=".pdf,.png,.jpg,.jpeg"></label></div><label>Confirm requirements<textarea name="requirements" required rows="5" placeholder="One document title per line"></textarea></label><small>Use titles from your documents. Put the identity record first. Prefix optional items with ?. Review imported text before creating.</small><button class="primary">Create and analyze</button></form>',
+      'Read checklist<input type="file" id="import" hidden accept=".pdf,.png,.jpg,.jpeg"></label></div><div class="importInfo"></div><label>Confirm requirements<textarea name="requirements" required rows="5" placeholder="One document title per line"></textarea></label><small>Use titles from your documents. Put the identity record first. Prefix optional items with ?. Review imported text before creating.</small><button class="primary">Create and analyze</button></form>',
   );
 }
 async function dashboard() {
@@ -746,15 +746,43 @@ document.addEventListener("change", async (e) => {
   try {
     if (e.target.id === "files") await upload([...e.target.files]);
     if (e.target.id === "import") {
-      let fd = new FormData();
+      const form = e.target.form,
+        field = form.querySelector("textarea");
+      const fd = new FormData();
       fd.append("file", e.target.files[0]);
       toast("Reading…");
-      $("textarea").value = (await api("import", fd)).join("\n");
+      const raw = await api("import", fd);
+      if (!form.isConnected) return;
+      const list = raw
+        .map((v) => v.replace(/^\s*(?:[-*•☐]|\d+[.)]|\[ \])\s*/, "").trim())
+        .filter(
+          (v) =>
+            v &&
+            !/^(?:example checklist|document checklist|required documents|checklist):?$/i.test(
+              v,
+            ) &&
+            !/^SAMPLE ONLY\s*\/\s*FICTIONAL|^Training material only\./i.test(v),
+        );
+      if (!list.length)
+        throw Error("No readable requirements. Try a clearer scan.");
+      field.value = list.join("\n");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      const info = form.querySelector(".importInfo");
+      info.innerHTML =
+        "<strong>" +
+        list.length +
+        " lines imported</strong> · Review before saving<details><summary>Compare with original text</summary><pre>" +
+        esc(raw.join("\n")) +
+        "</pre></details>";
+      field.scrollIntoView({ block: "nearest" });
       toast("Review every line before creating.");
     }
   } catch (err) {
     error(err);
   }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.matches("#edit textarea")) $("#impact").replaceChildren();
 });
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -770,7 +798,59 @@ document.addEventListener("submit", async (e) => {
       o.optional = lines.flatMap((x, i) => (x.startsWith("?") ? [i] : []));
       o.requirements = lines.map((x) => x.replace(/^\?/, "").trim());
       if (f.id === "edit") {
-        c = await api(path() + "/checklist", { ...o, version: c.version });
+        const version = Number(f.dataset.version);
+        if (e.submitter.id === "simulate") {
+          f.dataset.draft = f.elements.requirements.value;
+          const result = await api(path() + "/checklist?preview=true", {
+            ...o,
+            version,
+          });
+          if (
+            !f.isConnected ||
+            f.dataset.draft !== f.elements.requirements.value
+          )
+            return;
+          const impact = $("#impact");
+          impact.innerHTML =
+            '<div class="forecast"><small>CHECKLIST PREVIEW · UNSAVED</small><h2>' +
+            result.before +
+            "% → " +
+            result.after +
+            "%</h2><p>" +
+            result.rows.filter((r) => r.state === "Verified").length +
+            " documents can be reused</p></div>" +
+            result.rows
+              .map(
+                (r) =>
+                  '<div class="forecastRow"><div><strong>' +
+                  esc(r.label) +
+                  "</strong>" +
+                  (r.added ? " · New" : "") +
+                  (r.optional ? " · Optional" : "") +
+                  "<small>" +
+                  esc(r.state === "Verified" ? r.source : r.reason) +
+                  "</small></div>" +
+                  badge(r.state) +
+                  "</div>",
+              )
+              .join("") +
+            (result.removed.length
+              ? "<p>Removed from checklist: " +
+                esc(result.removed.join(", ")) +
+                "</p>"
+              : "") +
+            "<p>Saving revokes " +
+            result.links +
+            ' active links and resets package approval. Your files stay in the case.</p><button class="primary">Confirm checklist</button>';
+          impact.scrollIntoView({ block: "start" });
+          return;
+        }
+        if (
+          !$("#impact button") ||
+          f.dataset.draft !== f.elements.requirements.value
+        )
+          return;
+        c = await api(path() + "/checklist", { ...o, version });
         modal.close();
         draw();
       } else location.hash = "case/" + (await api("cases", o)).id;
@@ -861,14 +941,16 @@ document.addEventListener("click", async (e) => {
         break;
       case "edit":
         dialog(
-          "Edit checklist",
-          '<form id="edit"><p>Updating revokes current links and invalidates previous approval. Use ? before optional items.</p><textarea name="requirements" required rows="7">' +
+          "Checklist preview",
+          '<form id="edit" data-version="' +
+            c.version +
+            '"><p>Try a revised list without changing the case. Prefix optional items with ?.</p><label class="button">Read checklist<input id="import" type="file" hidden accept=".pdf,.png,.jpg,.jpeg"></label><div class="importInfo"></div><textarea aria-label="Proposed requirements" name="requirements" required rows="5">' +
             esc(
               c.requirements
                 .map((x, j) => (c.optional.includes(j) ? "? " : "") + x)
                 .join("\n"),
             ) +
-            '</textarea><button class="primary">Confirm checklist</button></form>',
+            '</textarea><button class="primary" id="simulate">Preview changes</button><section id="impact" aria-live="polite"></section></form>',
         );
         break;
       case "remove":
