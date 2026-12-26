@@ -4,7 +4,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
 WORKDIR /srv
 COPY runtime.txt .
 RUN pip install --no-cache-dir -r runtime.txt
-COPY app.py engine.py model.json ./
+COPY app.py engine.py forms.py model.json ./
+COPY tessdata ./tessdata
 COPY web ./web
 RUN mkdir /srv/data && chown relay /srv/data
 USER relay

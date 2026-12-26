@@ -187,6 +187,12 @@ function landing() {
     '</p><div class="actions">' +
     judge() +
     btn(t("Create a case", "केस बनाएँ"), "new", "plus", "big") +
+    btn(
+      t("Smart Form Filling", "स्मार्ट फ़ॉर्म भरें"),
+      "forms",
+      "file-pen-line",
+      "formStart",
+    ) +
     "</div><small>" +
     icon("lock-keyhole") +
     t("Private by default", "निजी") +
@@ -267,13 +273,15 @@ async function dashboard() {
               "</div><p>" +
               esc(x.category) +
               (x.sample ? " · Sample" : "") +
-              " · " +
-              x.rows.filter((r) => r.state !== "Verified").length +
-              " open items · " +
-              x.score +
-              '% complete</p><progress max="100" value="' +
-              x.score +
-              '"></progress><p>' +
+              (x.status === "Form workspace"
+                ? " · Open form review</p><p>"
+                : " · " +
+                  x.rows.filter((r) => r.state !== "Verified").length +
+                  " open items · " +
+                  x.score +
+                  '% complete</p><progress max="100" value="' +
+                  x.score +
+                  '"></progress><p>') +
               esc(x.last.text) +
               "</p></a>" +
               btn("Delete", "delete:" + x.id, "trash-2", "quiet") +
@@ -287,8 +295,22 @@ async function dashboard() {
   icons();
 }
 const busy = () => ["Processing", "Assembling"].includes(c.status);
-const tabs = ["Overview", "Evidence graph", "Documents", "Activity", "Package"];
-const headings = ["अवलोकन", "प्रमाण", "दस्तावेज़", "गतिविधि", "पैकेज"];
+const tabs = [
+  "Overview",
+  "Evidence graph",
+  "Documents",
+  "Activity",
+  "Package",
+  "Smart Form Filling",
+];
+const headings = [
+  "अवलोकन",
+  "प्रमाण",
+  "दस्तावेज़",
+  "गतिविधि",
+  "पैकेज",
+  "स्मार्ट फ़ॉर्म भरें",
+];
 const active = (l) => l && !l.closed && l.expires > Date.now() / 1000;
 const share = (i) =>
   location.origin + "/#drop/" + c.id + "/" + i + "/" + c.links[i].secret;
@@ -496,46 +518,53 @@ function draw() {
     esc(c.title) +
     "</h2>" +
     badge(c.status) +
-    '</div><div class="meter"><div class="ring" style="--score:' +
-    c.score +
-    '%"><b>' +
-    c.score +
-    "%</b></div><div><h3>" +
-    t("Document readiness", "दस्तावेज़ की तैयारी") +
-    "</h3><p>" +
-    c.rows.filter((r, i) => r.state === "Verified" && !c.optional.includes(i))
-      .length +
-    " of " +
-    (c.requirements.length - c.optional.length) +
-    " required · " +
-    count("Conflict") +
-    " conflicts · " +
-    count("Review") +
-    " to check · " +
-    c.optional.length +
-    " optional · " +
-    c.docs.filter(
-      (d) =>
-        d.pages &&
-        (!d.pages.length || d.pages.some((p) => p.text.trim().length < 12)),
-    ).length +
-    " unreadable</p></div>" +
-    (busy()
-      ? btn("Pause", "pause", "pause")
-      : c.status === "Paused"
-        ? btn("Resume", "resume", "play")
-        : c.score === 100
-          ? btn(
-              c.status === "Approved" ? "View package" : "Review package",
-              "tab:4",
-              "package",
-              "primary",
-            )
-          : btn("Upload files", "tab:2", "upload", "primary")) +
-    '</div><div class="tabs">' +
+    "</div>" +
+    (!c.requirements.length || tab === tabs[5]
+      ? ""
+      : '<div class="meter"><div class="ring" style="--score:' +
+        c.score +
+        '%"><b>' +
+        c.score +
+        "%</b></div><div><h3>" +
+        t("Document readiness", "दस्तावेज़ की तैयारी") +
+        "</h3><p>" +
+        c.rows.filter(
+          (r, i) => r.state === "Verified" && !c.optional.includes(i),
+        ).length +
+        " of " +
+        (c.requirements.length - c.optional.length) +
+        " required · " +
+        count("Conflict") +
+        " conflicts · " +
+        count("Review") +
+        " to check · " +
+        c.optional.length +
+        " optional · " +
+        c.docs.filter(
+          (d) =>
+            d.pages &&
+            (!d.pages.length || d.pages.some((p) => p.text.trim().length < 12)),
+        ).length +
+        " unreadable</p></div>" +
+        (busy()
+          ? btn("Pause", "pause", "pause")
+          : c.status === "Paused"
+            ? btn("Resume", "resume", "play")
+            : c.score === 100
+              ? btn(
+                  c.status === "Approved" ? "View package" : "Review package",
+                  "tab:4",
+                  "package",
+                  "primary",
+                )
+              : btn("Upload files", "tab:2", "upload", "primary")) +
+        "</div>") +
+    '<div class="tabs">' +
     tabs
       .map((s, i) =>
-        btn(t(s, headings[i]), "tab:" + i, "", s === tab ? "selected" : ""),
+        !c.requirements.length && [0, 1, 4].includes(i)
+          ? ""
+          : btn(t(s, headings[i]), "tab:" + i, "", s === tab ? "selected" : ""),
       )
       .join("") +
     "</div>" +
@@ -563,7 +592,9 @@ function draw() {
           ? documents()
           : tab === tabs[3]
             ? "<article><h3>Activity log</h3>" + timeline() + "</article>"
-            : pack()) +
+            : tab === tabs[5]
+              ? smartWorkspace()
+              : pack()) +
     "</section>";
   icons();
 }
@@ -660,7 +691,10 @@ async function load() {
     tab = tabs[0];
     docIndex = page = 0;
     const loaded = await api("c/" + encodeURIComponent(id));
-    if (location.hash !== "#case/" + id) return;
+    if (location.hash.split("/")[1] !== id || route !== "case") return;
+    resetSmart();
+    if (!loaded.requirements.length || location.hash.endsWith("/form"))
+      tab = tabs[5];
     c = loaded;
     draw();
     const current = path();
@@ -793,7 +827,10 @@ async function importChecklist(form, file) {
 }
 document.addEventListener("change", async (e) => {
   try {
-    if (e.target.id === "files") await upload([...e.target.files]);
+    if (e.target.id === "files") {
+      if (modal.contains(e.target)) modal.close();
+      await upload([...e.target.files]);
+    }
     if (e.target.id === "import" && e.target.files.length) {
       await importChecklist(e.target.form, e.target.files[0]);
     }
@@ -921,6 +958,12 @@ document.addEventListener("click", async (e) => {
         modal.close();
         location.hash = "cases";
         break;
+      case "forms":
+        location.hash = "case/" + (await api("forms", {})).id + "/form";
+        break;
+      case "smart":
+        await smartAction(n, m);
+        break;
       case "new":
         form();
         break;
@@ -940,6 +983,12 @@ document.addEventListener("click", async (e) => {
         break;
       case "tab":
         tab = tabs[i];
+        if (route === "case")
+          history.replaceState(
+            null,
+            "",
+            "#case/" + c.id + (i === 5 ? "/form" : ""),
+          );
         draw();
         break;
       case "page":

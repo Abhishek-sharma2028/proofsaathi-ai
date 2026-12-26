@@ -1,3 +1,4 @@
+import forms
 import os, sqlite3, threading, time, secrets, json, hashlib, re, multiprocessing
 from datetime import datetime, timezone
 from contextlib import contextmanager, asynccontextmanager
@@ -72,6 +73,9 @@ def event(c, tool, text, level="ok"):
 
 
 def save(q, c):
+    if c["status"] == "Processing" and "form" in c:
+        c["form"].update(approved=False, queued=True)
+        q("DELETE FROM files WHERE cid=? AND id=?", c["id"], c["id"] + ":output")
     c["version"] += 1
     q(
         "UPDATE cases SET body=?, updated=? WHERE id=?",
@@ -79,7 +83,7 @@ def save(q, c):
         int(time.time()),
         c["id"],
     )
-    if c["status"] == "Processing":
+    if c["status"] == "Processing" or c.get("form", {}).get("queued"):
         wake.set()
 
 
@@ -141,12 +145,17 @@ def add(q, c, name, raw, scope=None):
     d = dict(id=token(), name=name, size=len(raw), hash=h, scope=scope)
     put(q, c, d["id"], raw)
     c["docs"].append(d)
+    if scope is None and c.get("form", {}).get("selected") is not None:
+        c["form"]["selected"].append(d["id"])
     c.update(status="Processing", score=0, attempts=0)
     q("DELETE FROM files WHERE id=?", c["id"])
     event(c, "ingest", "Received " + name)
 
 
 def plan(c):
+    if not c["requirements"]:
+        c.update(status="Form workspace", score=0, rows=[])
+        return
     rows = verify(c)
     c.update(rows=rows, score=readiness(rows, c["optional"]))
     event(c, "compare_evidence", f"{c['score']}% of mandatory evidence verified")
@@ -179,6 +188,16 @@ def plan(c):
 
 
 def step(cid):
+    with db() as q:
+        current = get(q, cid)
+        queued = current.get("form", {}).get("queued") and current["status"] not in (
+            "Processing",
+            "Paused",
+            "Assembling",
+        )
+    if queued:
+        process_form(current)
+        return
     with db() as q:
         c = get(q, cid)
         if c["status"] not in ("Processing", "Assembling"):
@@ -266,7 +285,10 @@ def worker(stop):
                 ids = [
                     i
                     for i, b in q("SELECT id,body FROM cases ORDER BY updated")
-                    if json.loads(b)["status"] in ("Processing", "Assembling")
+                    if (state := json.loads(b))["status"]
+                    in ("Processing", "Assembling")
+                    or state["status"] != "Paused"
+                    and state.get("form", {}).get("queued")
                 ]
             if not ids:
                 wake.wait(30)
@@ -346,7 +368,7 @@ async def session(req: Request, next):
         res = await next(req)
     except Exception:
         return JSONResponse({"detail": "Operation failed. Refresh and retry."}, 500)
-    if fresh and req.url.path in ("/", "/api/cases", "/api/sample"):
+    if fresh and req.url.path in ("/", "/api/cases", "/api/sample", "/api/forms"):
         res.set_cookie(
             "relay",
             sid,
@@ -404,9 +426,12 @@ def validate_list(c):
     )
 
 
-def create(owner, model, judge=False):
+def create(owner, model, judge=False, standalone=False):
     c = model.model_dump()
-    validate_list(c)
+    if standalone:
+        c["requirements"] = []
+    else:
+        validate_list(c)
     c.update(
         id=token(),
         version=0,
@@ -435,6 +460,8 @@ def create(owner, model, judge=False):
             "retrieve_requirements",
             f"Loaded {len(c['requirements'])} confirmed requirements",
         )
+        if standalone:
+            c["status"] = "Form workspace"
         if judge:
             for i, k in enumerate(REQ[:3]):
                 add(q, c, k + ".pdf", sample(k, i == 1))
@@ -827,6 +854,8 @@ def remove_document(req: Request, cid: str, did: str):
         for key in [did, cid] + [did + str(n) for n in range(len(d.get("pages", [])))]:
             q("DELETE FROM files WHERE cid=? AND id=?", cid, key)
         c["docs"].remove(d)
+        if did in (c.get("form", {}).get("selected") or []):
+            c["form"]["selected"].remove(did)
         c.update(status="Processing", score=0, rows=[], links={})
         event(
             c,
@@ -835,3 +864,334 @@ def remove_document(req: Request, cid: str, did: str):
         )
         save(q, c)
         return c
+
+
+# Original bytes, verified output and field decisions share the existing case transaction.
+def form_tool(fn, *args):
+    try:
+        return pool.schedule(fn, args=args, timeout=75).result()
+    except Exception:
+        raise HTTPException(
+            422,
+            "Could not process this layout. Use a clear blank PDF or image without scripts, links, passwords or prefilled fields.",
+        )
+
+
+def process_form(c):
+    cid = c["id"]
+    form = c["form"]
+    with db() as q:
+        if get(q, cid)["version"] != c["version"]:
+            return
+        raw = blob(q, c, cid + ":original")
+    try:
+        forms.map_fields(c)
+        event(
+            c,
+            "search_supporting_documents",
+            f"{len(forms.search_supporting_documents(c))} readable sources in scope",
+        )
+        event(
+            c,
+            "map_evidence_to_field",
+            f"{sum(bool(f['value']) for f in form['fields'])} values mapped or confirmed",
+        )
+        event(
+            c, "validate_field_value", f"{len(form['pending'])} fields need attention"
+        )
+        with db() as q:
+            if get(q, cid)["version"] != c["version"]:
+                return
+            save(q, c)
+        result, bad, retries = form_tool(forms.export_completed_form, raw, form)
+        if retries:
+            event(
+                c,
+                "replan",
+                "Retried with smaller type. Unsafe values are withheld.",
+                "warning",
+            )
+        for f in form["fields"]:
+            if f["id"] in bad:
+                f.update(state="Check layout", withheld=f["value"], value="")
+            else:
+                f.pop("withheld", None)
+        form.update(
+            pending=forms.request_missing_information(form), queued=False, error=""
+        )
+        event(
+            c,
+            "verify_filled_form",
+            f"{form['pages']} pages rendered and checked · {len(bad)} withheld",
+        )
+        if form["pending"]:
+            event(
+                c,
+                "request_missing_information",
+                f"{len(form['pending'])} fields require review",
+                "warning",
+            )
+    except Exception:
+        result = None
+        form.update(
+            error="Rendering failed. Review the original and retry.",
+            queued=False,
+            approved=False,
+        )
+        event(
+            c,
+            "form_paused",
+            "Form verification failed. Retry or replace the form.",
+            "warning",
+        )
+    with db() as q:
+        if get(q, cid)["version"] != c["version"]:
+            return
+        if result:
+            put(q, c, cid + ":output", result)
+        save(q, c)
+
+
+@app.post("/api/forms")
+def new_form(req: Request):
+    return create(
+        req.state.owner,
+        Case(title="Smart Form Filling", category="Paperwork", requirements=["Form"]),
+        standalone=True,
+    )
+
+
+@app.get("/samples/{which}")
+def form_sample(which: Literal["blank", "staff", "claim"]):
+    return Response(
+        forms.example(which),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{which}.pdf"'},
+    )
+
+
+@app.post("/api/c/{cid}/form")
+def attach_form(req: Request, cid: str, file: UploadFile, version: int):
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        check(
+            c["version"] == version and not c.get("form"),
+            "Refresh this case or remove the existing form first.",
+            409,
+        )
+        if url:
+            check(
+                q("SELECT pg_database_size(current_database())").fetchone()[0]
+                < 810000000,
+                "Storage capacity reached",
+                503,
+            )
+    raw = file.file.read()
+    name = validate(file.filename, raw)
+    form = form_tool(forms.analyze_form_layout, raw)
+    form.update(name=name, queued=True, pending=[], error="")
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        check(
+            c["version"] == version, "Case changed. Retry after document analysis.", 409
+        )
+        c["form"] = form
+        if not c["requirements"]:
+            c["title"] = name[:80]
+        put(q, c, cid + ":original", raw)
+        event(c, "analyze_form_layout", f"{form['pages']} pages inspected")
+        event(c, "detect_form_fields", f"{len(form['fields'])} fields located")
+        save(q, c)
+        return c
+
+
+@app.delete("/api/c/{cid}/form")
+def remove_form(req: Request, cid: str, version: int):
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        check(c["version"] == version and c.get("form"), "Refresh and retry", 409)
+        c.pop("form")
+        q(
+            "DELETE FROM files WHERE cid=? AND id IN (?,?)",
+            cid,
+            cid + ":original",
+            cid + ":output",
+        )
+        event(c, "remove_form", "Deleted original, output and field decisions")
+        save(q, c)
+        return c
+
+
+@app.post("/api/c/{cid}/review")
+def review_form(req: Request, cid: str, m: forms.Review):
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        form = c.get("form")
+        check(
+            form
+            and c["version"] == m.version
+            and not form["queued"]
+            and c["status"] != "Paused",
+            "Wait for the current analysis and refresh.",
+            409,
+        )
+        if m.approve:
+            check(
+                not m.changes
+                and m.selected is None
+                and not form["pending"]
+                and not form["error"]
+                and (not c["requirements"] or c["score"] == 100),
+                "Resolve outstanding fields and document requirements first.",
+                409,
+            )
+            form["approved"] = True
+            event(
+                c,
+                "approve_form",
+                "Owner reviewed the form. Complete signatures by hand.",
+            )
+        else:
+            if m.selected is not None:
+                check(
+                    set(m.selected)
+                    <= {d["id"] for d in c["docs"] if d.get("scope") is None}
+                )
+                form["selected"] = m.selected
+            fields = {f["id"]: f for f in form["fields"]}
+            for key, edit in m.changes.items():
+                f = fields.get(key)
+                check(f and f["kind"] != "human", "Reserved or unknown field", 422)
+                if edit is None:
+                    form["edits"].pop(key, None)
+                else:
+                    if edit.box:
+                        check(
+                            not f["native"]
+                            and not f["cells"]
+                            and forms.valid_box(edit.box),
+                            "Choose a box inside this page",
+                            422,
+                        )
+                        for other in fields.values():
+                            if other["page"] != f["page"] or other["id"] == key:
+                                continue
+                            x, y, w, h = edit.box
+                            a, b, d, e = other["box"]
+                            check(
+                                x + w <= a or a + d <= x or y + h <= b or b + e <= y,
+                                "Overlapping fields. Move this box.",
+                                422,
+                            )
+                    if edit.value:
+                        v = forms.validate_field_value(f, edit.value.strip(), True)
+                        check(v, "Check the value, length and requested format.", 422)
+                        edit.value = v
+                    form["edits"][key] = edit.model_dump(mode="json")
+                form["audit"].append(
+                    dict(id=key, decision=form["edits"].get(key), at=int(time.time()))
+                )
+            form["audit"] = form["audit"][-200:]
+            groups = [
+                f["group"]
+                for f in fields.values()
+                if f["group"] and form["edits"].get(f["id"], {}).get("value")
+            ]
+            check(
+                len(set(groups)) == len(groups),
+                "Choose one option per radio group.",
+                422,
+            )
+            form.update(approved=False, queued=True)
+            event(
+                c,
+                "replan_form",
+                f"{len(m.changes)} owner edits · checking selected sources and output",
+            )
+            q("DELETE FROM files WHERE cid=? AND id=?", cid, cid + ":output")
+        save(q, c)
+        return c
+
+
+@app.get("/api/c/{cid}/form/{kind}")
+def form_download(
+    req: Request,
+    cid: str,
+    kind: Literal[
+        "original",
+        "before",
+        "after",
+        "png",
+        "jpeg",
+        "pdf",
+        "package",
+        "report",
+        "missing",
+    ],
+    page: int = 0,
+):
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        form = c.get("form")
+        check(form and 0 <= page < form["pages"], "Form or page unavailable", 404)
+        original = kind in ("original", "before")
+        if not original:
+            check(
+                not form["queued"] and not form["error"], "Wait for verification.", 409
+            )
+        prefix = "reviewed" if form["approved"] else "partial-unreviewed"
+        if kind in ("report", "missing"):
+            rows = [
+                f
+                for f in form["fields"]
+                if kind == "report" or f["label"] in form["pending"]
+            ]
+            return JSONResponse(
+                dict(
+                    approved=form["approved"],
+                    fields=rows,
+                    documents=c["rows"],
+                    audit=form["audit"] if kind == "report" else [],
+                ),
+                headers={
+                    "Content-Disposition": f'attachment; filename="{prefix}-{kind}.json"'
+                },
+            )
+        data = blob(q, c, cid + (":original" if original else ":output"))
+        if kind == "package":
+            check(form["approved"], "Review the form before combining documents.", 409)
+            docs = forms.search_supporting_documents(c)
+            check(
+                0 < sum(len(d["pages"]) for d in docs) <= 36,
+                "Select between 1 and 36 supporting pages.",
+                422,
+            )
+            images = [
+                blob(q, c, d["id"] + str(i))
+                for d in docs
+                for i in range(len(d["pages"]))
+            ]
+    ext = "pdf"
+    if kind == "package":
+        check(sum(map(len, images)) <= 20000000, "Select fewer evidence pages", 422)
+        data = form_tool(forms.combined, data, images)
+    if kind in ("png", "jpeg", "before", "after"):
+        ext = "jpeg" if kind == "jpeg" else "png"
+        data = form_tool(forms.render_form_preview, data, page, ext.upper())
+    if kind == "original":
+        ext = form["name"].split(".")[-1].lower()
+        prefix = "blank"
+    headers = (
+        {}
+        if kind in ("before", "after")
+        else {"Content-Disposition": f'attachment; filename="{prefix}-{kind}.{ext}"'}
+    )
+    return Response(
+        data,
+        media_type="application/octet-stream"
+        if kind == "original"
+        else "application/pdf"
+        if ext == "pdf"
+        else "image/" + ext,
+        headers=headers,
+    )

@@ -5,3 +5,6 @@
 !app.py
 !engine.py
 !model.json
+!forms.py
+!tessdata/
+!tessdata/**

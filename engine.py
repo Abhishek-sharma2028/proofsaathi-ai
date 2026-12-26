@@ -77,7 +77,7 @@ def extract(text: str, method="PDF", confidence=None) -> Page:
     fields = {}
     for line in text.splitlines():
         m = re.fullmatch(
-            r"(?i)\s*(Employee name|Name|Reference(?: number)?|Service date|Date|Amount|Signature|Total|Paid|Signed by)\s*[:：]\s*(.{1,100})",
+            r"(?i)\s*(Employee name|Full name|Applicant name|Name|Reference(?: number)?|Service date|Date|Amount|Signature|Total|Paid|Signed by)\s*[:：]\s*(.{1,100})",
             line,
         )
         if m:
@@ -85,6 +85,8 @@ def extract(text: str, method="PDF", confidence=None) -> Page:
                 m[1]
                 .lower()
                 .replace("employee ", "")
+                .replace("full ", "")
+                .replace("applicant ", "")
                 .replace(" number", "")
                 .replace("service ", "")
             )
@@ -124,6 +126,29 @@ def reader():
     return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
 
+def bilingual_lines(im):
+    """Local Hindi and English OCR with boxes in the source image frame."""
+    from tesserocr import PyTessBaseAPI, PSM, RIL, OEM
+
+    with PyTessBaseAPI(
+        path="./tessdata", lang="hin+eng", oem=OEM.LSTM_ONLY, psm=PSM.SPARSE_TEXT
+    ) as api:
+        api.SetImage(im)
+        api.Recognize()
+        it = api.GetIterator()
+        rows = []
+        if it:
+            while True:
+                box = it.BoundingBox(RIL.TEXTLINE)
+                if box:
+                    text = (it.GetUTF8Text(RIL.TEXTLINE) or "").strip()
+                    if text:
+                        rows.append((text, *box, it.Confidence(RIL.TEXTLINE) / 100))
+                if not it.Next(RIL.TEXTLINE):
+                    break
+        return rows
+
+
 def read(raw: bytes):
     pages = []
     previews = []
@@ -133,6 +158,16 @@ def read(raw: bytes):
 
             rows, _ = reader()(np.array(im)[:, :, ::-1].copy())
             rows = rows or []
+            if not rows or min(r[2] for r in rows) < 0.82:
+                try:
+                    lines = bilingual_lines(im)
+                    if any(
+                        re.search(r"[\u0900-\u097F]", line[0]) and line[-1] > 0.65
+                        for line in lines
+                    ):
+                        rows = [(None, line[0], line[-1]) for line in lines]
+                except RuntimeError:
+                    pass
             pg = extract(
                 "\n".join(r[1] for r in rows),
                 "OCR",
