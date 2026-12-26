@@ -1,4 +1,4 @@
-import os, sqlite3, threading, time, secrets, json, hashlib, re, asyncio
+import os, sqlite3, threading, time, secrets, json, hashlib, re, multiprocessing
 from datetime import datetime, timezone
 from contextlib import contextmanager, asynccontextmanager
 from pathlib import Path
@@ -246,6 +246,12 @@ def worker(stop):
         try:
             wake.clear()
             with db() as q:
+                threshold = int(time.time()) - 604800
+                q(
+                    "DELETE FROM files WHERE cid IN (SELECT id FROM cases WHERE updated<?)",
+                    threshold,
+                )
+                q("DELETE FROM cases WHERE updated<?", threshold)
                 ids = [
                     i
                     for i, b in q("SELECT id,body FROM cases ORDER BY updated")
@@ -277,8 +283,12 @@ def worker(stop):
 @asynccontextmanager
 async def lifespan(app):
     global pool
+    if os.getenv("RENDER") and not url:
+        raise RuntimeError("Persistent database required")
     migrate()
-    pool = ProcessPool(max_workers=1, max_tasks=50)
+    pool = ProcessPool(
+        max_workers=1, max_tasks=30, context=multiprocessing.get_context("spawn")
+    )
     stop = threading.Event()
     thread = threading.Thread(target=worker, args=(stop,), daemon=True)
     thread.start()
@@ -302,6 +312,10 @@ async def session(req: Request, next):
     if fresh:
         sid = token()
     req.state.owner = digest(sid)
+    if len(limits) > 5000:
+        for old in list(limits):
+            if old[1] < int(time.time() / 60):
+                del limits[old]
     if req.method != "GET":
         if req.headers.get("x-relay") != "1" or req.headers.get(
             "sec-fetch-site", "same-origin"
@@ -318,7 +332,7 @@ async def session(req: Request, next):
         if limits[k] > 90:
             return JSONResponse({"detail": "Slow down and retry in a minute"}, 429)
     res = await next(req)
-    if fresh and req.url.path in ("/", "/api/cases"):
+    if fresh and req.url.path in ("/", "/api/cases", "/api/sample"):
         res.set_cookie(
             "relay",
             sid,
