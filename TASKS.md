@@ -2,5 +2,5 @@
 - [x] Inspect workspace and initialize repository
 - [x] Durable agent and private API
 - [x] Judge and recipient experience
-- [ ] Test, evaluate and record
-- [ ] Publish and verify links
+- [x] Test, evaluate and record
+- [x] Publish and verify links

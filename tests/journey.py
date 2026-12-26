@@ -106,7 +106,7 @@ def run(browser, mobile=False):
     target = "data/verified.pdf"
     result.value.save_as(target)
     with PdfDocument(target) as pdf:
-        assert len(pdf) >= 5
+        assert len(pdf) >= 6
         print(size, "PDF pages", len(pdf))
     shot(3)
     if movie:
@@ -133,6 +133,14 @@ def run(browser, mobile=False):
         see("Page 1")
         click("Overview")
         see("25%")
+        click("Edit checklist")
+        t.locator("#edit textarea").fill("Application form")
+        click("Confirm checklist")
+        see("Review package")
+        click("Documents")
+        click("Remove file")
+        click("Overview")
+        see("No matching document")
         click("Settings")
         click("Close")
     assert not errors, errors
