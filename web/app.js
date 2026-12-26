@@ -67,7 +67,7 @@ function draw(){
 }
 function request(i){
  const l=c.links[i],r=c.rows[i]
- dialog(esc(r.label),active(l)?'<p>Approved for '+esc(l.recipient)+' · expires '+new Date(l.expires*1000).toLocaleString()+'</p><textarea readonly rows="6">'+esc(l.message+'\n'+share(i))+'</textarea><div class="actions">'+btn('Copy message','copy','copy')+'<a class="button primary" href="'+share(i)+'" target="_blank">Open portal ↗</a>'+btn('Revoke','revoke:'+i)+'</div>':'<p>'+esc(r.reason)+'</p><form id="request" data-i="'+i+'"><label>Authorized recipient<input required name="recipient" maxlength="120" value="'+esc(c.recipient)+'"></label><label><input type="checkbox" required> I approve creating a private upload link for this recipient. I will share it myself.</label><small>One item · 24 hours · Anyone with this link can upload. No email will be sent.</small><button class="primary">Approve & create link</button></form>')
+ dialog(esc(r.label),active(l)?'<p>Approved for '+esc(l.recipient)+' · expires '+new Date(l.expires*1000).toLocaleString()+'</p><textarea readonly rows="6">'+esc(l.message)+'</textarea><div class="actions">'+btn('Copy message','copy','copy')+'<a class="button primary" href="'+share(i)+'" target="_blank">Open portal ↗</a>'+btn('Revoke','revoke:'+i)+'</div>':'<p>'+esc(r.reason)+'</p><form id="request" data-i="'+i+'"><label>Authorized recipient<input required name="recipient" maxlength="120" value="'+esc(c.recipient)+'"></label><label><input type="checkbox" required> I approve creating a private upload link for this recipient. I will share it myself.</label><small>One item · 24 hours · Anyone with this link can upload. No email will be sent.</small><button class="primary">Approve & create link</button></form>')
 }
 function portalData(){
  const [,id,i,s]=location.hash.slice(1).split('/')
@@ -85,7 +85,7 @@ async function load(){
  stream?.close();clearTimeout(poll);modal.close()
  const [r,id]=location.hash.slice(1).split('/');route=r;header()
  main.innerHTML='<p class="workspace">Loading…</p>';icons()
- if(r==='cases'){await dashboard();poll=setTimeout(()=>load().catch(error),6000)}
+ if(r==='cases'){await dashboard();poll=setInterval(()=>{if(!modal.open)dashboard().catch(error)},12000)}
  else if(r==='case'){
    tab=tabs[0];docIndex=page=0;c=await api('c/'+encodeURIComponent(id));draw()
    const current=path()
@@ -168,3 +168,4 @@ window.onhashchange=()=>{scrollTo(0,0);load().catch(error)}
 window.onoffline=()=>toast('Offline · reconnect to continue')
 window.ononline=()=>load().catch(error)
 load().catch(error)
+

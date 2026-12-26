@@ -41,20 +41,29 @@ REQ = list(TYPES)[:4]
 
 @lru_cache
 def classifier():
-    from sklearn.feature_extraction.text import TfidfVectorizer
-    from sklearn.svm import LinearSVC
+    import json
 
-    x, y = zip(*[(s, k) for k, v in TYPES.items() for s in v])
-    tf = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5))
-    return tf, LinearSVC(random_state=1).fit(tf.fit_transform(x), y)
+    with open("model.json") as f:
+        return json.load(f)
 
 
 def classify(title: str) -> str:
-    tf, model = classifier()
-    scores = model.decision_function(tf.transform([title]))[0]
-    return (
-        str(model.classes_[scores.argmax()]) if scores.max() > 0.04 else "Unrecognized"
-    )
+    from collections import Counter
+    from math import sqrt
+
+    labels, bias, weights = classifier()
+    grams = Counter()
+    for word in title.lower().split():
+        padded = " " + word + " "
+        for size in range(3, 6):
+            grams.update(padded[j : j + size] for j in range(len(padded) - size + 1))
+    features = {k: n * weights[k][0] for k, n in grams.items() if k in weights}
+    length = sqrt(sum(n * n for n in features.values())) or 1
+    scores = [
+        b + sum(weights[k][i + 1] * n / length for k, n in features.items())
+        for i, b in enumerate(bias)
+    ]
+    return labels[scores.index(max(scores))] if max(scores) > 0.04 else "Unrecognized"
 
 
 class Page(BaseModel):

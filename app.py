@@ -147,7 +147,7 @@ def plan(c):
     for i, r in enumerate(rows):
         link = c["links"].get(str(i))
         if link and link.get("pending"):
-            pending = link.pop('pending')
+            pending = link.pop("pending")
             doc = next(d for d in c["docs"] if d["id"] == pending)
             ok = r["doc"] == doc["id"] and r["state"] == "Verified"
             link["result"] = (
@@ -658,4 +658,3 @@ def fulfill(req: Request, cid: str, i: int, file: UploadFile):
         )
         save(q, c)
         return True
-

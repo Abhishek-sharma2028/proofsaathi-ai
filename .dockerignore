@@ -1,0 +1,7 @@
+*
+!web/
+!web/**
+!runtime.txt
+!app.py
+!engine.py
+!model.json
