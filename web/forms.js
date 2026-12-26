@@ -239,10 +239,22 @@ async function smartAction(op, arg) {
     const rows = matchingSuggestions(s)
       .map((field) => `<label class="pick"><input type="checkbox" name="batch-field" value="${esc(field.id)}" checked><span>${esc(field.label)} · <strong>${esc(field.sources[0].value)}</strong></span></label>`)
       .join("");
+    const confirmAll = t("Confirm all", "सभी की पुष्टि करें");
+    const confirmSelected = t("Confirm selected values", "चुने हुए मानों की पुष्टि करें");
     dialog(
       t("Review OCR suggestions", "OCR सुझाव जाँचें"),
-      `<p>Compare these values with your photos. Uncheck any value you want to review separately.</p>${rows}<div class="actions">${tool(t("Confirm selected values", "चुने हुए मानों की पुष्टि करें"), "batch-save", "check", "primary")}</div>`,
+      `<p>Compare these values with your photos. Uncheck any value you want to review separately.</p>${rows}<div class="actions">${tool('<span id="batchConfirmLabel">' + confirmAll + '</span>', "batch-save", "check", "primary")}</div>`,
     );
+    const label = modal.querySelector("#batchConfirmLabel");
+    const button = label.closest("button");
+    const boxes = [...modal.querySelectorAll('input[name="batch-field"]')];
+    for (const box of boxes) {
+      box.addEventListener("change", () => {
+        const count = boxes.filter((item) => item.checked).length;
+        label.textContent = count === boxes.length ? confirmAll : confirmSelected;
+        button.disabled = count === 0;
+      });
+    }
     return;
   }
   if (op === "field") return inspectField(arg);
