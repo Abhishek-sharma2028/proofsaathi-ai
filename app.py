@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ConfigDict
 from pebble import ProcessPool
-from engine import read, sample, verify, readiness, bundle, REQ, norm
+from engine import stamp, read, sample, verify, readiness, bundle, REQ, norm
 
 lock = threading.RLock()
 wake = threading.Event()
@@ -120,6 +120,12 @@ def validate(name, raw):
 
 def add(q, c, name, raw, scope=None):
     name = validate(name, raw)
+    if url:
+        check(
+            q("SELECT pg_database_size(current_database())").fetchone()[0] < 810000000,
+            "Storage capacity reached",
+            503,
+        )
     check(
         len(c["docs"]) < 18
         and sum(d["size"] for d in c["docs"]) + len(raw) <= 25 * 1024**2,
@@ -215,6 +221,11 @@ def step(cid):
             )
         else:
             event(c, "classify_document", doc["kind"] + " · " + doc["name"])
+            event(
+                c,
+                "extract_document_fields",
+                f"{sum(len(p['fields']) for p in doc['pages'])} labeled fields from {doc['name']}",
+            )
             if any(x != doc and x.get("pages") == doc["pages"] for x in c["docs"]):
                 event(
                     c,
@@ -331,7 +342,10 @@ async def session(req: Request, next):
         limits[k] += 1
         if limits[k] > 90:
             return JSONResponse({"detail": "Slow down and retry in a minute"}, 429)
-    res = await next(req)
+    try:
+        res = await next(req)
+    except Exception:
+        return JSONResponse({"detail": "Operation failed. Refresh and retry."}, 500)
     if fresh and req.url.path in ("/", "/api/cases", "/api/sample"):
         res.set_cookie(
             "relay",
@@ -379,8 +393,7 @@ class Case(BaseModel):
     optional: list[int] = Field(default_factory=list, max_length=11)
 
 
-def create(owner, model, judge=False):
-    c = model.model_dump()
+def validate_list(c):
     rs = c["requirements"]
     check(
         all(1 <= len(r) <= 90 and norm(r) for r in rs)
@@ -389,6 +402,11 @@ def create(owner, model, judge=False):
         "Use distinct items and at least one required document.",
         422,
     )
+
+
+def create(owner, model, judge=False):
+    c = model.model_dump()
+    validate_list(c)
     c.update(
         id=token(),
         version=0,
@@ -406,8 +424,17 @@ def create(owner, model, judge=False):
             "Delete an old case first",
             429,
         )
+        check(
+            q("SELECT COUNT(*) FROM cases").fetchone()[0] < 400,
+            "Workspace capacity reached",
+            503,
+        )
         q("INSERT INTO cases VALUES(?,?,?,?)", c["id"], owner, 0, "{}")
-        event(c, "retrieve_requirements", f"Loaded {len(rs)} confirmed requirements")
+        event(
+            c,
+            "retrieve_requirements",
+            f"Loaded {len(c['requirements'])} confirmed requirements",
+        )
         if judge:
             for i, k in enumerate(REQ[:3]):
                 add(q, c, k + ".pdf", sample(k, i == 1))
@@ -448,6 +475,11 @@ def new(req: Request, m: Case):
 
 @app.post("/api/sample")
 def demo(req: Request):
+    checklist = pool.schedule(
+        read, args=(sample("Example checklist"),), timeout=30
+    ).result()[0]
+    confirmed = [s for s in checklist["pages"][0]["text"].splitlines() if s in REQ]
+    check(confirmed == REQ, "Could not read sample checklist", 503)
     return create(
         req.state.owner,
         Case(
@@ -455,7 +487,7 @@ def demo(req: Request):
             category="Employee expenses",
             reference="MK-2048",
             date="2026-12-12",
-            requirements=REQ,
+            requirements=confirmed,
             recipient="Studio accounts",
         ),
         True,
@@ -570,7 +602,7 @@ def delete(req: Request, cid: str):
 
 
 class Action(BaseModel):
-    op: Literal["request", "revoke", "pause", "resume", "approve"]
+    op: Literal["request", "revoke", "pause", "resume", "approve", "followup"]
     version: int
     index: int = Field(default=0, ge=0, lt=12)
     recipient: str = Field(default="", max_length=120)
@@ -585,7 +617,28 @@ def action(req: Request, cid: str, a: Action):
         i = a.index
         k = str(i)
         state = c["status"]
-        if a.op == "pause":
+        if a.op == "followup":
+            link = c["links"].get(k)
+            check(link and not link.get("closed") and link["expires"] > time.time())
+            link["message"] = (
+                (
+                    "अनुस्मारक: कृपया पूरी प्रति अपलोड करें। "
+                    if a.hindi
+                    else "Reminder: please upload a complete copy of "
+                )
+                + c["requirements"][i]
+                + (
+                    ". Check the document title and include all labeled fields."
+                    if not a.hindi
+                    else ""
+                )
+            )
+            event(
+                c,
+                "draft_followup_message",
+                "Prepared reminder for " + c["requirements"][i],
+            )
+        elif a.op == "pause":
             check(state in ("Processing", "Assembling"))
             c["status"] = "Paused"
         elif a.op == "resume":
@@ -594,6 +647,16 @@ def action(req: Request, cid: str, a: Action):
         elif a.op == "approve":
             check(state == "Ready for review" and c["score"] == 100)
             c["status"] = "Approved"
+            event(c, "human_review", "Owner approved the package for download")
+            original = blob(q, c, cid)
+            put(
+                q,
+                c,
+                cid,
+                pool.schedule(
+                    stamp, args=(original, c["events"][-1]["at"]), timeout=20
+                ).result(),
+            )
         elif a.op == "revoke":
             check(k in c["links"])
             del c["links"][k]
@@ -610,6 +673,16 @@ def action(req: Request, cid: str, a: Action):
                 if a.hindi
                 else f"Please upload a clear, complete copy of {item} using this private link within 24 hours."
             )
+            if c["reference"]:
+                msg += (
+                    " संदर्भ शामिल करें।" if a.hindi else " Include the shared reference."
+                )
+            if c["date"]:
+                msg += (
+                    " सेवा तिथि शामिल करें।" if a.hindi else " Include the service date."
+                )
+            if item == "Payment receipt":
+                msg += " राशि शामिल करें।" if a.hindi else " Include the amount paid."
             c["links"][k] = dict(
                 secret=token(),
                 expires=int(time.time()) + 86400,
@@ -672,3 +745,69 @@ def fulfill(req: Request, cid: str, i: int, file: UploadFile):
         )
         save(q, c)
         return True
+
+
+class Checklist(BaseModel):
+    requirements: list[str] = Field(min_length=1, max_length=12)
+    optional: list[int] = Field(max_length=11)
+    version: int
+
+
+@app.post("/api/c/{cid}/checklist")
+def edit_requirements(req: Request, cid: str, m: Checklist):
+    validate_list(m.model_dump())
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        check(
+            c["version"] == m.version
+            and c["status"] not in ("Processing", "Assembling"),
+            "Wait for the latest analysis",
+            409,
+        )
+        # Keep scoped evidence confined to the original requirement even when reordered.
+        for doc in c["docs"]:
+            if doc["scope"] is not None:
+                label = doc.get("scopeLabel") or c["requirements"][doc["scope"]]
+                doc["scopeLabel"] = label
+                doc["scope"] = (
+                    m.requirements.index(label) if label in m.requirements else -1
+                )
+        c.update(
+            requirements=m.requirements,
+            optional=m.optional,
+            links={},
+            status="Processing",
+            score=0,
+            rows=[],
+        )
+        q("DELETE FROM files WHERE cid=? AND id=?", cid, cid)
+        event(
+            c,
+            "update_checklist",
+            "Owner confirmed revised checklist. Prior links revoked.",
+        )
+        save(q, c)
+        return c
+
+
+@app.delete("/api/c/{cid}/docs/{did}")
+def remove_document(req: Request, cid: str, did: str):
+    with db() as q:
+        c = get(q, cid, req.state.owner)
+        d = next((d for d in c["docs"] if d["id"] == did), None)
+        check(
+            d and c["status"] not in ("Processing", "Assembling"),
+            "Wait for processing or refresh.",
+            409,
+        )
+        for key in [did, cid] + [did + str(n) for n in range(len(d.get("pages", [])))]:
+            q("DELETE FROM files WHERE cid=? AND id=?", cid, key)
+        c["docs"].remove(d)
+        c.update(status="Processing", score=0, rows=[], links={})
+        event(
+            c,
+            "remove_document",
+            "Removed evidence and revoked links. Earlier audit entries retained.",
+        )
+        save(q, c)
+        return c

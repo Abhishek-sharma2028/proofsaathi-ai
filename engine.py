@@ -328,3 +328,22 @@ def bundle(c: dict, previews: dict) -> bytes:
             )
     p.save()
     return out.getvalue()
+
+
+def stamp(raw: bytes, at: str) -> bytes:
+    """Append a review record without changing any evidence page."""
+    out = io.BytesIO()
+    page = io.BytesIO()
+    canvas = Canvas(page, pagesize=(595, 842))
+    canvas.setFont("Helvetica-Bold", 20)
+    canvas.drawString(42, 756, "ClaimRelay AI   /   Review record")
+    canvas.setFont("Helvetica", 12)
+    canvas.drawString(
+        42, 700, "Owner approved this package for download on " + at + " UTC."
+    )
+    canvas.drawString(42, 670, "This is not a decision about eligibility or payment.")
+    canvas.save()
+    with pdf.PdfDocument(raw) as doc, pdf.PdfDocument(page.getvalue()) as record:
+        doc.import_pages(record)
+        doc.save(out)
+    return out.getvalue()
