@@ -6,7 +6,7 @@ Verified on December 26, 2026. Deadline December 27, 2026 at 8 PM IST. See [orga
 
 - [x] [Public source and README](https://github.com/Abhishek-sharma2028/proofsaathi-ai)
 - [x] [Live project](https://proofsaathi-ai.onrender.com)
-- [x] [Playable 2:37 captioned demo](https://abhishek-sharma2028.github.io/proofsaathi-ai/)
+- [x] [Playable 2:55 captioned demo](https://abhishek-sharma2028.github.io/proofsaathi-ai/)
 - [x] Signed-out source and video checks. Fresh browser sessions tested against the live system.
 
 ## Engineering checks
@@ -21,7 +21,7 @@ Verified on December 26, 2026. Deadline December 27, 2026 at 8 PM IST. See [orga
 - [x] Tracked files and Git history checked for known secret values and common credential patterns. All published sample material is fictional.
 - [ ] Independent security assessment and real-world validation remain outside this hackathon release.
 
-The [Smart Form Filling walkthrough](DEMO_SCRIPT.md) begins at 1:42 in the video. See the [measured form results](FORM_EVALUATION.md). A camera simulation and mobile browser viewport do not establish physical-device compatibility.
+The [Smart Form Filling walkthrough](DEMO_SCRIPT.md) begins at 1:36 in the video. See the [measured form results](FORM_EVALUATION.md). A camera simulation and mobile browser viewport do not establish physical-device compatibility.
 
 ## Participant actions
 

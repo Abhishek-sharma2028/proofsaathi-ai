@@ -14,7 +14,7 @@ Rechecked the expanded [Unstop listing](https://unstop.com/hackathons/ai-agent-h
 
 ## Upgrade review
 
-The public listing was rechecked in Chrome on December 26, 2026. The five weights above, three-minute maximum, open innovation track, public links and Unstop submission requirement were visible. The updated demo runs 2:37 and includes an actual browser session using fictional files. The form planner reads evidence, holds conflicting values, requests human decisions, checks its output and can retry. No participant account, private Discord announcement, quiz score or submission receipt was verified.
+The public listing was rechecked in Chrome on December 26, 2026. The five weights above, three-minute maximum, open innovation track, public links and Unstop submission requirement were visible. The updated demo runs 2:55 and includes an actual browser session using fictional files. The form planner reads evidence, holds conflicting values, requests human decisions, checks its output and can retry. No participant account, private Discord announcement, quiz score or submission receipt was verified.
 
 ## Engineering choices
 
