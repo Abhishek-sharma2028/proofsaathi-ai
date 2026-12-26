@@ -31,6 +31,18 @@ const stateColor = (f) =>
       : f.state === "Review"
         ? "review"
         : "bad";
+function matchingSuggestions(form) {
+  return form.fields.filter((field) => {
+    if (
+      field.state !== "Review" ||
+      field.ambiguous ||
+      !["text", "date", "number", "cells"].includes(field.kind)
+    ) return false;
+    const values = field.sources.map((source) => source.value.trim());
+    return values.length && values[0] && values.every((value) => value === values[0]);
+  });
+}
+
 function smartWorkspace() {
   const s = c.form;
   if (!s || smart.page >= s.pages) smart.page = 0;
@@ -95,7 +107,8 @@ function smartWorkspace() {
      return `<button title="${esc(f.label)}" aria-label="Inspect ${esc(f.label)}" class="overlay ${stateColor(f)}" style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%" data-do="smart:field:${f.id}"></button>`;
    })
    .join("")}</div></div></div></div>
- </section><section><h3>${t("Review fields", "फ़ील्ड जाँचें")}</h3><small>${active.length} selected sources · click a field to edit or inspect evidence</small><div class="fieldList">
+ </section><section><h3>${t("Review fields", "फ़ील्ड जाँचें")}</h3><small>${active.length} selected sources · click a field to edit or inspect evidence</small> ${matchingSuggestions(s).length > 1 ? '<div class="tools">' + tool(t("Review matching suggestions", "मेल खाने वाले सुझाव जाँचें"), "batch", "list-checks", "primary") + "</div>" : ""}
+ <div class="fieldList">
  ${s.fields.map((f) => `<button class="fieldItem ${stateColor(f)}" data-do="smart:field:${f.id}"><span>${esc(f.label)}${f.required && !f.label.includes("*") ? " *" : ""}<b>${esc(f.value || f.state)}</b></span><small>${f.value ? f.state : "p. " + (f.page + 1)}</small></button>`).join("")}</div>
  ${c.requirements.length && c.score < 100 ? "<p>Complete the document checklist before approving.</p>" + btn("Review checklist", "tab:0", "list-checks", "compact") : ""}
  <p>Check every page for undetected fields. Complete signatures, declarations and photos by hand.</p>
@@ -221,12 +234,38 @@ async function smartAction(op, arg) {
     );
     return;
   }
+  if (op === "batch") {
+    smart.version = c.version;
+    const rows = matchingSuggestions(s)
+      .map((field) => `<label class="pick"><input type="checkbox" name="batch-field" value="${esc(field.id)}" checked><span>${esc(field.label)} · <strong>${esc(field.sources[0].value)}</strong></span></label>`)
+      .join("");
+    dialog(
+      t("Review OCR suggestions", "OCR सुझाव जाँचें"),
+      `<p>Compare these values with your photos. Uncheck any value you want to review separately.</p>${rows}<div class="actions">${tool(t("Confirm selected values", "चुने हुए मानों की पुष्टि करें"), "batch-save", "check", "primary")}</div>`,
+    );
+    return;
+  }
   if (op === "field") return inspectField(arg);
   if (
-    ["save", "select", "reset", "choose"].includes(op) &&
+    ["save", "select", "reset", "choose", "batch-save"].includes(op) &&
     smart.version !== c.version
   )
     throw Error("Case updated. Close and reopen to review the latest version.");
+  if (op === "batch-save") {
+    const checked = new Set(
+      [...modal.querySelectorAll('input[name="batch-field"]:checked')].map((input) => input.value),
+    );
+    const edits = matchingSuggestions(s).filter((field) => checked.has(field.id));
+    if (!edits.length) throw Error("Select at least one value to confirm.");
+    const before = Object.fromEntries(edits.map((field) => [field.id, s.edits[field.id] || null]));
+    const after = Object.fromEntries(
+      edits.map((field) => [field.id, { ...s.edits[field.id], value: field.sources[0].value.trim() }]),
+    );
+    await review({ changes: after });
+    smart.history.push({ before, after });
+    smart.redo = [];
+    return;
+  }
   if (op === "select")
     return review({
       selected: [
@@ -254,8 +293,8 @@ async function smartAction(op, arg) {
             box: coords.length ? coords : null,
             align: $("#align")?.value || "left",
           };
-    const change = { id, before: s.edits[id] || null, after: next };
-    await review({ changes: { [id]: next } });
+    const change = { before: { [id]: s.edits[id] || null }, after: { [id]: next } };
+    await review({ changes: change.after });
     smart.history.push(change);
     smart.redo = [];
     return;
@@ -265,7 +304,7 @@ async function smartAction(op, arg) {
     const change = from.at(-1);
     if (!change) return;
     await review({
-      changes: { [change.id]: op === "undo" ? change.before : change.after },
+      changes: op === "undo" ? change.before : change.after,
     });
     (op === "undo" ? smart.redo : smart.history).push(from.pop());
     return;
