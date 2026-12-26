@@ -4,12 +4,12 @@ Run python evaluate_forms.py from the repo root. Four held-out fictional layouts
 
 | Layout | Detections | Correct values after review | Elapsed |
 |---|---:|---:|---:|
-| offset | 5 | 5 | 0.289 s |
-| stacked | 5 | 5 | 0.134 s |
-| lines | 5 | 5 | 0.125 s |
-| scan | 5 | 5 | 2.794 s |
+| offset | 5 | 5 | 0.288 s |
+| stacked | 5 | 5 | 0.137 s |
+| lines | 5 | 5 | 0.150 s |
+| scan | 5 | 5 | 0.552 s |
 
-Local median 0.212 s including evidence parsing, field detection, simulated human answers, rendering and verification. Timings include cold model loads and exclude network and human delay.
+Local median 0.219 s including evidence parsing, field detection, simulated human answers, rendering and verification. Timings include cold model loads and exclude network and human delay.
 
 - Detected 20/20
 - Mapped 20/20

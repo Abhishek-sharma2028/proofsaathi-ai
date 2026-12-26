@@ -1,6 +1,6 @@
 """Untrusted document parsing and bounded evidence planner."""
 
-import io, re, textwrap
+import io, re, textwrap, os
 from functools import lru_cache
 from PIL import Image, ImageOps
 from reportlab.pdfgen.canvas import Canvas
@@ -131,7 +131,7 @@ def bilingual_lines(im):
     from tesserocr import PyTessBaseAPI, PSM, RIL, OEM
 
     with PyTessBaseAPI(
-        path="./tessdata", lang="hin+eng", oem=OEM.LSTM_ONLY, psm=PSM.SPARSE_TEXT
+        path="./tessdata", lang="eng+hin", oem=OEM.LSTM_ONLY, psm=PSM.SPARSE_TEXT
     ) as api:
         api.SetImage(im)
         api.Recognize()
@@ -154,20 +154,13 @@ def read(raw: bytes):
     previews = []
     for im, t in images(raw):
         if len(t.strip()) < 12:
-            import numpy as np
+            if os.getenv("PROOFSAATHI_OCR") == "rapid":
+                import numpy as np
 
-            rows, _ = reader()(np.array(im)[:, :, ::-1].copy())
-            rows = rows or []
-            if not rows or min(r[2] for r in rows) < 0.82:
-                try:
-                    lines = bilingual_lines(im)
-                    if any(
-                        re.search(r"[\u0900-\u097F]", line[0]) and line[-1] > 0.65
-                        for line in lines
-                    ):
-                        rows = [(None, line[0], line[-1]) for line in lines]
-                except RuntimeError:
-                    pass
+                rows, _ = reader()(np.array(im)[:, :, ::-1].copy())
+                rows = rows or []
+            else:
+                rows = [(None, row[0], row[-1]) for row in bilingual_lines(im)]
             pg = extract(
                 "\n".join(r[1] for r in rows),
                 "OCR",

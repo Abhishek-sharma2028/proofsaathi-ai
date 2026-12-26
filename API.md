@@ -37,3 +37,17 @@ Example JSON to create a case
 The optional date is formatted YYYY-MM-DD. Actions are pause, resume, approve, request, revoke or followup. For request, send the zero-based requirement index and a nonempty confirmed recipient. Form a share URL using the app origin and /#drop/{caseId}/{index}/{secret}. No automatic delivery is performed. Do not log case responses. A followup drafts another message without extending expiry.
 
 HTTP errors normally have a detail string. 403 indicates a denied action, 404 an unavailable case or file, 409 a stale version, duplicate or unavailable operation, 410 an expired or invalid link, 413/422 size or input validation, 429 rate or case limits and 503 capacity problems. Refetch the current version before retrying. A successful upload means queued for analysis. Check the event stream and status for verification. A Paused case can be resumed by the owner.
+
+## Owner-only form endpoints
+
+| Method and path | Purpose |
+| --- | --- |
+| POST /api/forms | Create a case without mandatory checklist items |
+| GET /samples/blank, /samples/staff, /samples/claim | Public fictional fixture PDFs |
+| POST /api/c/{cid}/form?version=N | Upload multipart file as the single blank form |
+| POST /api/c/{cid}/upload | Add evidence and queue a fresh comparison |
+| POST /api/c/{cid}/review | Send version and changes keyed by field ID. Each edit supports value, optional normalized box [x,y,width,height] and align. A null edit clears the override. Send selected document IDs to limit evidence. Send approve true on a separate request for final review. |
+| GET /api/c/{cid}/form/{kind}?page=0 | original, before, after, png, jpeg, pdf, report, missing or package. Page numbers are zero-based. Package requires owner approval. |
+| DELETE /api/c/{cid}/form?version=N | Remove form bytes, decisions and output while keeping evidence |
+
+Read the case via GET /api/c/{cid}. While form.queued is true wait for the version event, then refetch. Check form.error and form.pending before presenting results. Review writes require the latest version. A stale version returns 409.

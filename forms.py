@@ -18,7 +18,7 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont, shapeStr
 from reportlab.lib.utils import ImageReader
-from engine import reader, bilingual_lines
+from engine import bilingual_lines
 
 
 class Correction(BaseModel):
@@ -277,22 +277,11 @@ def labels(page, conv, im):
             chars.append((char, x, y, X, Y))
     flush()
     if len(items) < 2:
-        import numpy as np
-
-        # Prefer the bilingual recognizer for Devanagari labels.
         for value, x, y, X, Y, score in bilingual_lines(im):
-            if score > 0.5 and re.search(r"[\u0900-\u097F]", value):
-                items.append((value, x, y, X, Y))
-        rows, _ = reader()(np.array(im)[:, :, ::-1].copy())
-        for pts, s, conf in rows or []:
-            if conf < 0.6:
-                continue
-            xs, ys = zip(*pts)
-            if not any(
-                abs(y - min(ys)) < 12 and abs(x - min(xs)) < 15
-                for _, x, y, _, _ in items
+            if score > 0.50 and not any(
+                abs(v - y) < 12 and abs(u - x) < 15 for _, u, v, _, _ in items
             ):
-                items.append((s, min(xs), min(ys), max(xs), max(ys)))
+                items.append((value, x, y, X, Y))
     return items
 
 

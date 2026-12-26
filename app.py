@@ -320,7 +320,7 @@ async def lifespan(app):
         raise RuntimeError("Persistent database required")
     migrate()
     pool = ProcessPool(
-        max_workers=1, max_tasks=30, context=multiprocessing.get_context("spawn")
+        max_workers=1, max_tasks=14, context=multiprocessing.get_context("spawn")
     )
     stop = threading.Event()
     thread = threading.Thread(target=worker, args=(stop,), daemon=True)
